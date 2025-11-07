@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <title>Приватный Чат Yahyo & Boyka</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0"> 
+    
+    <link rel="stylesheet" href="style.css"> 
+</head>
+<body>
+    
+    <div id="login-area">
+        <h2>Приватный чат (Yahyo & Boyka)</h2>
+        <form id="login-form">
+            <input id="username-input" autocomplete="off" placeholder="Логин (Yahyo или Boyka)" required />
+            <input id="password-input" type="password" autocomplete="off" placeholder="Пароль" required />
+            <button type="submit">Войти в чат</button>
+        </form>
+    </div>
+
+    <div id="chat-window">
+        <ul id="messages"></ul>
+        <form id="form" action="" style="display:none;">
+            <input id="input" autocomplete="off" placeholder="Сообщение или ссылка на фото..." /><button>Отправить</button>
+        </form>
+    </div>
+
+    <script src="/socket.io/socket.io.js"></script>
+    
+    <script>
+        const socket = io(); 
+        
+        // Элементы
+        const loginArea = document.getElementById('login-area');
+        const loginForm = document.getElementById('login-form');
+        const usernameInput = document.getElementById('username-input');
+        const passwordInput = document.getElementById('password-input');
+        const chatForm = document.getElementById('form');
+        const messageInput = document.getElementById('input');
+        const messagesList = document.getElementById('messages');
+
+        let myUsername = ''; 
+
+        // Функция для отображения одного сообщения (с поддержкой медиа-ссылок)
+        function displayMessage(data) {
+            const item = document.createElement('li');
+            
+            // Заголовок (логин и время)
+            const headerDiv = document.createElement('div');
+            headerDiv.classList.add('message-header');
+            
+            const userSpan = document.createElement('span');
+            userSpan.textContent = data.username;
+            userSpan.classList.add('username');
+
+            const timeSpan = document.createElement('span');
+            timeSpan.textContent = data.timestamp;
+            timeSpan.classList.add('timestamp');
+
+            headerDiv.appendChild(userSpan);
+            headerDiv.appendChild(timeSpan);
+
+            item.appendChild(headerDiv);
+
+            // --- ЛОГИКА ДЛЯ МЕДИА (отображение фото по ссылке) ---
+            const text = data.text;
+            
+            // Регулярное выражение для проверки, является ли сообщение URL-адресом изображения
+            const imageRegex = /\.(jpeg|jpg|gif|png|webp)$/i;
+
+            if (imageRegex.test(text)) {
+                // Если это ссылка на изображение
+                const img = document.createElement('img');
+                img.src = text;
+                img.style.maxWidth = '100%'; 
+                img.style.height = 'auto';
+                img.style.borderRadius = '5px';
+                img.style.display = 'block';
+                item.appendChild(img);
+            } else {
+                // Если это обычный текст
+                const textNode = document.createTextNode(text);
+                item.appendChild(textNode);
+            }
+            // --- КОНЕЦ ЛОГИКИ МЕДИА ---
+            
+            // Определяем, кто отправил (для стилей)
+            if (data.username === myUsername) {
+                item.classList.add('me'); 
+            } else {
+                item.classList.add('friend'); 
+            }
+            
+            messagesList.appendChild(item);
+        }
+
+        // --- 1. ЛОГИКА ЛОГИНА (Аутентификация) ---
+        loginForm.addEventListener('submit', function(e) {
+            e.preventDefault();
+            const username = usernameInput.value.trim();
+            const password = passwordInput.value;
+            
+            if (username && password) {
+                socket.emit('authenticate', { username, password });
+            }
+        });
+
+        // Слушаем ответ сервера
+        socket.on('auth_response', function(response) {
+            if (response.success) {
+                myUsername = response.username;
+                loginArea.style.display = 'none';
+                chatForm.style.display = 'flex';
+                messageInput.focus();
+                passwordInput.value = ''; 
+            } else {
+                alert('Ошибка входа: Неверный логин или пароль.');
+            }
+        });
+
+
+        // --- 2. ЛОГИКА ОТПРАВКИ СООБЩЕНИЯ ---
+        chatForm.addEventListener('submit', function(e) {
+            e.preventDefault();
+            const text = messageInput.value.trim();
+
+            if (text && myUsername) {
+                socket.emit('chat message', { 
+                    username: myUsername, 
+                    text: text 
+                });
+                messageInput.value = ''; 
+            }
+        });
+        messageInput.addEventListener('keypress', function(e) {
+            if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault(); 
+                chatForm.dispatchEvent(new Event('submit')); 
+            }
+        });
+
+
+        // --- 3. ЛОГИКА ПОЛУЧЕНИЯ СООБЩЕНИЯ ---
+        
+        // Получение одного НОВОГО сообщения
+        socket.on('chat message', function(data) {
+            displayMessage(data);
+            messagesList.scrollTop = messagesList.scrollHeight; 
+        });
+
+        // Получение ИСТОРИИ сообщений при подключении
+        socket.on('history', function(history) {
+            messagesList.innerHTML = ''; 
+            
+            history.forEach(msg => {
+                displayMessage(msg);
+            });
+            messagesList.scrollTop = messagesList.scrollHeight; 
+        });
+    </script>
+</body>
+</html>
